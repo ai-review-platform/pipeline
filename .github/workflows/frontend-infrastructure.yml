@@ -1,0 +1,27 @@
+name: Infrastructure CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  HUSKY: 0
+
+jobs:
+  infrastructure:
+    name: Infrastructure Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+
+      - name: Test lint and architecture rules
+        run: npm run lint:rules
