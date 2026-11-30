@@ -1,0 +1,29 @@
+name: Setup Frontend
+description: Configure Node.js, npm and install dependencies
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+
+    - name: Setup npm
+      shell: bash
+      run: |
+        if [ "$(npm --version)" != "11.19.1" ]; then
+          npm install --global npm@11.19.1
+        fi
+
+    - name: Environment information
+      shell: bash
+      run: |
+        echo "Node.js: $(node --version)"
+        echo "npm: $(npm --version)"
+        echo "OS: $(uname -s)"
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci --no-fund
