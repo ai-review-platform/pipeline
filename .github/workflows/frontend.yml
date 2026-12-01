@@ -29,7 +29,7 @@ jobs:
 
       - name: Restore Format result
         id: cache_format
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-format
           paths: |
@@ -66,7 +66,7 @@ jobs:
 
       - name: Restore ESLint result
         id: cache_eslint
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-eslint
           paths: |
@@ -74,12 +74,16 @@ jobs:
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-          context: frontend-eslint-v3;command=npm run lint;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+          # ESLint analyzes TS and HTML; retain style paths for resolution/structure.
+          metadata-paths: |
+            :(glob)src/**/*.scss
+            :(glob)src/**/*.css
+          context: frontend-eslint-v4;command=npm run lint;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
       - name: Restore Stylelint result
         id: cache_stylelint
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-stylelint
           paths: |
@@ -90,7 +94,12 @@ jobs:
             :(exclude)e2e/**
             :(exclude,glob)src/**/*.ts
             :(exclude,glob)src/**/*.html
-          context: frontend-stylelint-v3;command=npm run lint:styles;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+            :(exclude)public/**
+            :(exclude)playwright.config.ts
+            :(exclude)scripts/eslint/__tests__/**
+            :(exclude)scripts/stylelint/__tests__/**
+            :(exclude)scripts/architecture/__tests__/**
+          context: frontend-stylelint-v4;command=npm run lint:styles;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
       - name: Setup frontend
@@ -146,7 +155,7 @@ jobs:
 
       - name: Restore Typecheck result
         id: cache_typecheck
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-typecheck
           paths: |
@@ -184,7 +193,7 @@ jobs:
 
       - name: Restore Unit Tests result
         id: cache_unit
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-unit
           paths: |
@@ -224,7 +233,7 @@ jobs:
 
       - name: Restore Build result
         id: cache_build
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-build
           paths: |
