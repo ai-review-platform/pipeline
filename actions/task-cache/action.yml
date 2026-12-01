@@ -1,0 +1,66 @@
+name: Restore task cache
+description: Restore an exact successful result
+inputs:
+  task:
+    description: Unique task identifier
+    required: true
+  hash:
+    description: Input SHA256
+    required: true
+  force:
+    description: Bypass result cache
+    default: 'false'
+outputs:
+  hit:
+    description: Valid exact hit
+    value: ${{ steps.validate.outputs.hit }}
+  key:
+    description: Cache key
+    value: ${{ steps.prepare.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        HASH: ${{ inputs.hash }}
+      run: |
+        set -eu
+        [[ "$TASK" =~ ^[a-zA-Z0-9_-]+$ && "$HASH" =~ ^[a-f0-9]{64}$ ]]
+        key="task-v1-${RUNNER_OS}-${RUNNER_ARCH}-${TASK}-${HASH}"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        rm -rf -- "$RUNNER_TEMP/task-results/$TASK"
+    - id: restore
+      if: inputs.force != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/task-results/${{ inputs.task }}
+        key: ${{ steps.prepare.outputs.key }}
+    - id: validate
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        KEY: ${{ steps.prepare.outputs.key }}
+        EXACT: ${{ steps.restore.outputs.cache-hit }}
+        FORCE: ${{ inputs.force }}
+      run: |
+        set -eu
+        dir="$RUNNER_TEMP/task-results/$TASK"
+        hit=false
+        status=MISS
+        if [[ "$FORCE" == true ]]; then
+          status=BYPASS
+        elif [[ "$EXACT" == true && -f "$dir/success" && -f "$dir/check.log" ]] &&
+             [[ "$(cat "$dir/success")" == "$KEY" ]]; then
+          hit=true
+          status=HIT
+        fi
+        if [[ "$hit" != true ]]; then
+          rm -rf -- "$dir"
+        else
+          cat "$dir/check.log"
+        fi
+        echo "hit=$hit" >> "$GITHUB_OUTPUT"
+        echo "::notice title=Task cache::$TASK $status"
+        printf '### %s: %s\n\nKey: `%s`\n\n' "$TASK" "$status" "$KEY" >> "$GITHUB_STEP_SUMMARY"
