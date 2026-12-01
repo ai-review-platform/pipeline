@@ -1,12 +1,13 @@
 # Frontend cache inputs
 
-The result cache hashes checked-out tracked files, Git paths/modes, dependency lockfiles, runtime identity and versioned task commands. A cache hit must not suppress a check whose inputs changed.
+The result cache hashes tracked file contents, Git paths and modes, toolchain inputs, and versioned task commands. Only an exact match to a successful result can skip execution. Forced runs bypass reads and writes.
 
-- Format: all tracked files.
-- ESLint: existing content scope, except CSS/SCSS under src is tracked by path and mode only. Current rules lint TypeScript and HTML, not stylesheet contents. Keep stylesheet add/delete/rename visible to resolver-related checks. Do not introduce ESLint rules that read stylesheet contents without reverting this policy.
-- Stylelint: styles and configuration/dependency inputs; public assets, Playwright config and infrastructure test fixtures are excluded. The current Stylelint command and configuration do not inspect those files. If custom configuration starts reading any excluded files, expand the input scope in the same change.
-- Typecheck: unchanged; Angular compiler can load resources, so do not exclude stylesheet bytes until validated.
-- Unit and Build: unchanged; source dependencies and resources are still conservatively hashed.
-- E2E and FSD structure: unchanged, execute each run.
+- Format hashes all tracked files.
+- ESLint tracks stylesheet paths and modes. A stylesheet content edit keeps the result valid. Adding, renaming or deleting a stylesheet invalidates it.
+- Stylelint hashes styles, configuration and dependency inputs. Public assets, Playwright config and infrastructure fixtures are excluded.
+- Typecheck and Unit exclude E2E code, Playwright config and infrastructure scripts. They still hash unit tests, application code and styles.
+- Build also excludes frontend unit test files. Keep production code independent of unit and E2E tests.
+- E2E caches each Playwright shard separately, including its blob report. On a hit, the runner uploads the restored blob without starting Docker. A failed shard can upload a diagnostic blob and never writes a successful cache entry.
+- FSD structure and infrastructure rules run on every pre-merge check.
 
-Expected: content-only stylesheet edit hits ESLint, misses Stylelint, Typecheck, Unit, Build and Format. Adding, removing or renaming a stylesheet invalidates ESLint. A change to a public translation file does not invalidate Stylelint. All dependency and tool configuration changes remain in the relevant keys. Never merge cache scope changes without consumer regression checks.
+A README-only change invalidates Format. An E2E-only change leaves Typecheck, Unit and Build keys intact. A unit spec change invalidates Typecheck, Unit and E2E while leaving the Build key intact. Source stylesheet changes invalidate Stylelint, Typecheck, Unit, Build and E2E.
