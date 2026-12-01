@@ -1,0 +1,72 @@
+name: Prepare cached task
+description: Compute task identity and restore an exact successful result
+inputs:
+  task:
+    description: Unique task identifier
+    required: true
+  paths:
+    description: Git pathspecs
+    required: true
+  context:
+    description: Versioned task command and toolchain identity
+    required: true
+  force:
+    description: Bypass cache
+    default: 'false'
+  report:
+    description: Required cached report directory, if any
+    default: ''
+outputs:
+  hit:
+    description: Valid exact hit
+    value: ${{ steps.validate.outputs.hit }}
+  key:
+    description: Cache key
+    value: ${{ steps.restore.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - name: Identify execution environment
+      id: environment
+      shell: bash
+      env:
+        REVISION: ${{ github.action_ref }}
+        TASK_CONTEXT: ${{ inputs.context }}
+        REPORT: ${{ inputs.report }}
+      run: |
+        set -eu
+        test -n "${ImageVersion:-}"
+        test -n "$REVISION"
+        echo "context=$TASK_CONTEXT;image=$ImageVersion;action=$REVISION;report=$REPORT" >> "$GITHUB_OUTPUT"
+    - name: Hash inputs
+      id: hash
+      uses: ai-review-platform/pipeline/actions/hash-inputs@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      with:
+        paths: ${{ inputs.paths }}
+        context: ${{ steps.environment.outputs.context }}
+    - name: Restore result
+      id: restore
+      uses: ai-review-platform/pipeline/actions/task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      with:
+        task: ${{ inputs.task }}
+        hash: ${{ steps.hash.outputs.hash }}
+        force: ${{ inputs.force }}
+    - name: Validate cached outputs
+      id: validate
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        HIT: ${{ steps.restore.outputs.hit }}
+        REPORT: ${{ inputs.report }}
+      run: |
+        set -eu
+        [[ "$TASK" =~ ^[a-zA-Z0-9_-]+$ ]]
+        dir="$RUNNER_TEMP/task-results/$TASK"
+        if [[ "$HIT" == true && -n "$REPORT" ]]; then
+          if [[ ! -d "$dir/report" ]] || [[ -z "$(find "$dir/report" -type f -print -quit)" ]]; then
+            echo "::warning::Cached report missing; executing task instead"
+            HIT=false
+            rm -rf -- "$dir"
+          fi
+        fi
+        echo "hit=$HIT" >> "$GITHUB_OUTPUT"

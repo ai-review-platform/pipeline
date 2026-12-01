@@ -1,0 +1,85 @@
+name: Execute cached task
+description: Execute on miss, preserve reports and publish task status
+inputs:
+  task:
+    description: Unique task identifier
+    required: true
+  command:
+    description: Trusted workflow command
+    required: true
+  hit:
+    description: Valid cache hit
+    required: true
+  key:
+    description: Cache key from preparation
+    required: true
+  force:
+    description: Bypass cache
+    default: 'false'
+  report:
+    description: Report directory relative to workspace
+    default: ''
+outputs:
+  status:
+    description: CACHED, PASSED, FAILED or BYPASS
+    value: ${{ steps.summary.outputs.status }}
+runs:
+  using: composite
+  steps:
+    - name: Execute check
+      id: check
+      if: inputs.hit != 'true'
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        COMMAND: ${{ inputs.command }}
+        REPORT: ${{ inputs.report }}
+      run: |
+        set -eu -o pipefail
+        [[ "$TASK" =~ ^[a-zA-Z0-9_-]+$ ]]
+        dir="$RUNNER_TEMP/task-results/$TASK"
+        mkdir -p "$dir"
+        bash -e -o pipefail -c "$COMMAND" 2>&1 | tee "$dir/check.log"
+        if [[ -n "$REPORT" ]]; then
+          [[ -d "$REPORT" && -n "$(find "$REPORT" -type f -print -quit)" ]]
+          cp -a -- "$REPORT" "$dir/report"
+        fi
+    - name: Upload diagnostics
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.task }}-report
+        path: |
+          ${{ runner.temp }}/task-results/${{ inputs.task }}/check.log
+          ${{ runner.temp }}/task-results/${{ inputs.task }}/report/
+        if-no-files-found: warn
+        retention-days: 7
+    - name: Save result
+      if: ${{ !cancelled() && steps.check.outcome == 'success' && inputs.force != 'true' }}
+      uses: ai-review-platform/pipeline/actions/save-task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      with:
+        task: ${{ inputs.task }}
+        key: ${{ inputs.key }}
+        outcome: ${{ steps.check.outcome }}
+    - name: Report task status
+      id: summary
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        HIT: ${{ inputs.hit }}
+        OUTCOME: ${{ steps.check.outcome }}
+        FORCE: ${{ inputs.force }}
+      run: |
+        if [[ "$HIT" == true ]]; then
+          status=CACHED
+        elif [[ "$OUTCOME" != success ]]; then
+          status=FAILED
+        elif [[ "$FORCE" == true ]]; then
+          status=BYPASS
+        else
+          status=PASSED
+        fi
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+        printf '### %s: %s\n\n' "$TASK" "$status" >> "$GITHUB_STEP_SUMMARY"
+        test "$status" != FAILED

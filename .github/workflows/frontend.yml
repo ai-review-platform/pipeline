@@ -19,56 +19,68 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
+    outputs:
+      status: ${{ steps.task_format.outputs.status }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+      - name: Restore Format result
+        id: cache_format
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-format
+          paths: |
+            .
+          context: frontend-format-v3;command=npm run format:check;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+          force: ${{ inputs.force }}
 
-      - name: Prettier
-        run: npm run format:check
+      - name: Setup frontend
+        if: steps.cache_format.outputs.hit != 'true'
+        uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+
+      - name: Format
+        id: task_format
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-format
+          command: npm run format:check
+          hit: ${{ steps.cache_format.outputs.hit }}
+          key: ${{ steps.cache_format.outputs.key }}
+          force: ${{ inputs.force }}
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
+    outputs:
+      eslint: ${{ steps.task_eslint.outputs.status }}
+      stylelint: ${{ steps.task_stylelint.outputs.status }}
+      structure: ${{ steps.structure.outcome }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Identify runner image
-        shell: bash
-        run: |
-          test -n "${ImageVersion:-}"
-          echo "TASK_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
-
-      - name: Hash eslint inputs
-        id: hash_eslint
-        uses: ai-review-platform/pipeline/actions/hash-inputs@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      - name: Restore ESLint result
+        id: cache_eslint
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
         with:
+          task: frontend-eslint
           paths: |
             .
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-          context: frontend-eslint-v2;${{ runner.os }};${{ runner.arch }};${{ github.repository }};image=${{ env.TASK_IMAGE_VERSION }};pipeline=dee484d00c08fcbdd32c1694f6c1c75727f3e188
-
-      - name: Restore eslint result
-        id: cache_eslint
-        uses: ai-review-platform/pipeline/actions/task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
-        with:
-          task: frontend-eslint
-          hash: ${{ steps.hash_eslint.outputs.hash }}
+          context: frontend-eslint-v3;command=npm run lint;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
-      - name: Hash stylelint inputs
-        id: hash_stylelint
-        uses: ai-review-platform/pipeline/actions/hash-inputs@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      - name: Restore Stylelint result
+        id: cache_stylelint
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
         with:
+          task: frontend-stylelint
           paths: |
             .
             :(exclude)README.md
@@ -77,14 +89,7 @@ jobs:
             :(exclude)e2e/**
             :(exclude,glob)src/**/*.ts
             :(exclude,glob)src/**/*.html
-          context: frontend-stylelint-v2;${{ runner.os }};${{ runner.arch }};${{ github.repository }};image=${{ env.TASK_IMAGE_VERSION }};pipeline=dee484d00c08fcbdd32c1694f6c1c75727f3e188
-
-      - name: Restore stylelint result
-        id: cache_stylelint
-        uses: ai-review-platform/pipeline/actions/task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
-        with:
-          task: frontend-stylelint
-          hash: ${{ steps.hash_stylelint.outputs.hash }}
+          context: frontend-stylelint-v3;command=npm run lint:styles;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
       - name: Setup frontend
@@ -93,6 +98,7 @@ jobs:
         uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
 
       - name: Setup Node.js for structure check
+        id: node
         if: steps.cache_eslint.outputs.hit == 'true' && steps.cache_stylelint.outputs.hit == 'true'
         uses: actions/setup-node@v6
         with:
@@ -100,115 +106,147 @@ jobs:
           package-manager-cache: false
 
       - name: ESLint
-        id: check_eslint
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.cache_eslint.outputs.hit != 'true' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          dir="$RUNNER_TEMP/task-results/frontend-eslint"
-          mkdir -p "$dir"
-          npm run lint 2>&1 | tee "$dir/check.log"
-
-      - name: Stylelint
-        id: check_stylelint
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.cache_stylelint.outputs.hit != 'true' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          dir="$RUNNER_TEMP/task-results/frontend-stylelint"
-          mkdir -p "$dir"
-          npm run lint:styles 2>&1 | tee "$dir/check.log"
-
-      - name: FSD structure
-        if: ${{ !cancelled() && (steps.setup.outcome == 'success' || (steps.cache_eslint.outputs.hit == 'true' && steps.cache_stylelint.outputs.hit == 'true')) }}
-        run: node scripts/architecture/check-structure.mjs
-
-      - name: Upload eslint diagnostics
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: frontend-eslint-report
-          path: ${{ runner.temp }}/task-results/frontend-eslint/check.log
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Upload stylelint diagnostics
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: frontend-stylelint-report
-          path: ${{ runner.temp }}/task-results/frontend-stylelint/check.log
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Save eslint result
-        if: ${{ !cancelled() && steps.check_eslint.outcome == 'success' && !inputs.force }}
-        uses: ai-review-platform/pipeline/actions/save-task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        id: task_eslint
+        if: ${{ !cancelled() && (steps.setup.outcome == 'success' || steps.node.outcome == 'success') }}
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
         with:
           task: frontend-eslint
+          command: npm run lint
+          hit: ${{ steps.cache_eslint.outputs.hit }}
           key: ${{ steps.cache_eslint.outputs.key }}
-          outcome: ${{ steps.check_eslint.outcome }}
+          force: ${{ inputs.force }}
 
-      - name: Save stylelint result
-        if: ${{ !cancelled() && steps.check_stylelint.outcome == 'success' && !inputs.force }}
-        uses: ai-review-platform/pipeline/actions/save-task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      - name: Stylelint
+        id: task_stylelint
+        if: ${{ !cancelled() && (steps.setup.outcome == 'success' || steps.node.outcome == 'success') }}
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
         with:
           task: frontend-stylelint
+          command: npm run lint:styles
+          hit: ${{ steps.cache_stylelint.outputs.hit }}
           key: ${{ steps.cache_stylelint.outputs.key }}
-          outcome: ${{ steps.check_stylelint.outcome }}
+          force: ${{ inputs.force }}
+
+      - name: FSD structure
+        id: structure
+        if: ${{ !cancelled() && (steps.setup.outcome == 'success' || steps.node.outcome == 'success') }}
+        run: node scripts/architecture/check-structure.mjs
 
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
+    outputs:
+      status: ${{ steps.task_typecheck.outputs.status }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+      - name: Restore Typecheck result
+        id: cache_typecheck
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-typecheck
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)AGENTS.md
+            :(exclude)docs/**
+          context: frontend-typecheck-v3;command=npm run check-types;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+          force: ${{ inputs.force }}
 
-      - name: TypeScript
-        run: npm run check-types
+      - name: Setup frontend
+        if: steps.cache_typecheck.outputs.hit != 'true'
+        uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+
+      - name: Typecheck
+        id: task_typecheck
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-typecheck
+          command: npm run check-types
+          hit: ${{ steps.cache_typecheck.outputs.hit }}
+          key: ${{ steps.cache_typecheck.outputs.key }}
+          force: ${{ inputs.force }}
 
   unit:
     name: Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
+    outputs:
+      status: ${{ steps.task_unit.outputs.status }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
-
-      - name: Vitest and coverage
-        run: npm run test:coverage
-
-      - name: Upload coverage
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+      - name: Restore Unit Tests result
+        id: cache_unit
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
         with:
-          name: unit-coverage
-          path: coverage/
-          retention-days: 7
+          task: frontend-unit
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)AGENTS.md
+            :(exclude)docs/**
+          context: frontend-unit-v3;command=npm run test:coverage;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+          force: ${{ inputs.force }}
+          report: coverage
+
+      - name: Setup frontend
+        if: steps.cache_unit.outputs.hit != 'true'
+        uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+
+      - name: Unit Tests
+        id: task_unit
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-unit
+          command: npm run test:coverage
+          hit: ${{ steps.cache_unit.outputs.hit }}
+          key: ${{ steps.cache_unit.outputs.key }}
+          force: ${{ inputs.force }}
+          report: coverage
 
   build:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
+    outputs:
+      status: ${{ steps.task_build.outputs.status }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+      - name: Restore Build result
+        id: cache_build
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-build
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)AGENTS.md
+            :(exclude)docs/**
+          context: frontend-build-v3;command=npm run build;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+          force: ${{ inputs.force }}
 
-      - name: Angular production build
-        run: npm run build
+      - name: Setup frontend
+        if: steps.cache_build.outputs.hit != 'true'
+        uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+
+      - name: Build
+        id: task_build
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        with:
+          task: frontend-build
+          command: npm run build
+          hit: ${{ steps.cache_build.outputs.hit }}
+          key: ${{ steps.cache_build.outputs.key }}
+          force: ${{ inputs.force }}
 
   e2e:
     name: E2E (${{ matrix.shard }}/2)
@@ -302,13 +340,18 @@ jobs:
             echo "$RESULTS" | jq -r '
               to_entries[] |
               "| \(.key) | \(
-                if .value.result == "success" then "✅ Passed"
+                if .value.result == "success" and .value.outputs.status == "CACHED" then "♻️ Cached"
+                elif .value.result == "success" and .value.outputs.status == "BYPASS" then "✅ Bypass"
+                elif .value.result == "success" then "✅ Passed"
                 elif .value.result == "failure" then "❌ Failed"
                 elif .value.result == "cancelled" then "⚪ Cancelled"
                 else "⚠️ Skipped"
                 end
               ) |"
             '
+            echo ""
+            echo "### Lint details"
+            echo "$RESULTS" | jq -r '.lint.outputs | to_entries[] | "- \(.key): \(.value // "unknown")"'
           } >> "$GITHUB_STEP_SUMMARY"
 
           if echo "$RESULTS" | jq -e \
