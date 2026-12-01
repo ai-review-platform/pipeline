@@ -64,7 +64,7 @@ jobs:
           bash -e -o pipefail -c "$CHECK_COMMAND" 2>&1 | tee check.log
       - name: Upload diagnostics
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-${{ matrix.name }}
           path: |
