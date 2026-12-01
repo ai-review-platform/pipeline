@@ -1,0 +1,81 @@
+name: Pipeline Self-check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hash-tests:
+    name: Hash invalidation tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+
+  cache-contract:
+    name: Cache contract
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [normal, forced, failed]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./actions/hash-inputs
+        id: hash
+        with:
+          paths: |
+            actions
+            tests
+            .github/workflows/self-check.yml
+          context: self-check-v1;${{ runner.os }};${{ runner.arch }};${{ matrix.scenario }}
+      - uses: ./actions/task-cache
+        id: cache
+        with:
+          task: self-check-${{ matrix.scenario }}
+          hash: ${{ steps.hash.outputs.hash }}
+          force: ${{ matrix.scenario == 'forced' }}
+      - name: Execute demo check
+        id: check
+        if: steps.cache.outputs.hit != 'true'
+        continue-on-error: true
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -o pipefail
+          dir="$RUNNER_TEMP/task-results/self-check-$SCENARIO"
+          mkdir -p "$dir"
+          if [[ "$SCENARIO" == failed ]]; then
+            echo "Intentional failure" | tee "$dir/check.log"
+            exit 1
+          fi
+          echo "Demo check passed" | tee "$dir/check.log"
+      - uses: ./actions/save-task-cache
+        if: steps.check.outcome == 'success'
+        with:
+          task: self-check-${{ matrix.scenario }}
+          key: ${{ steps.cache.outputs.key }}
+          outcome: ${{ steps.check.outcome }}
+      - name: Verify contract
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          HIT: ${{ steps.cache.outputs.hit }}
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          set -eu
+          case "$SCENARIO" in
+            failed) [[ "$HIT" == false && "$OUTCOME" == failure ]]
+                    test ! -e "$RUNNER_TEMP/task-results/self-check-failed/success" ;;
+            forced) [[ "$HIT" == false && "$OUTCOME" == success ]] ;;
+            normal) [[ "$HIT" == true || "$OUTCOME" == success ]] ;;
+          esac
+          printf 'Scenario: %s; hit: %s; execution: %s\n' "$SCENARIO" "$HIT" "$OUTCOME" >> "$GITHUB_STEP_SUMMARY"
