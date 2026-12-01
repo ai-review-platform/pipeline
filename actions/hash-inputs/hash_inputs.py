@@ -31,11 +31,9 @@ def input_hash(root, paths, context):
         add(name)
         add(mode)
         if path.is_symlink():
-            add(b"symlink")
-            add(os.fsencode(os.readlink(path)))
-        else:
-            add(b"file")
-            add(path.read_bytes())
+            raise ValueError("Symlink inputs are unsupported; refusing to cache")
+        add(b"file")
+        add(path.read_bytes())
         count += 1
     if not count:
         raise ValueError("No matching tracked inputs; refusing to cache")
