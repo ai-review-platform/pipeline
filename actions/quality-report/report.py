@@ -42,6 +42,10 @@ def status_for(check, need, job, step):
         return "FAILED"
     if conclusion == "cancelled":
         return "CANCELLED"
+    if conclusion in ("skipped", "success") and (job or {}).get("conclusion") == "success":
+        hit = next((s for s in job.get("steps", []) if s["name"] == check.get("hit_step")), None)
+        if hit and hit.get("conclusion") == "success":
+            return "CACHED"
     if conclusion == "skipped":
         # A check blocked by a failed setup is not a successful skip.
         return "FAILED" if job and job.get("conclusion") == "failure" else "SKIPPED"

@@ -2,9 +2,14 @@ name: Backend CI
 
 on:
   workflow_call:
+    inputs:
+      force:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 env:
   GOTOOLCHAIN: local
@@ -20,58 +25,74 @@ jobs:
       matrix:
         include:
           - name: Format
+            task: format
             lint: true
             command: golangci-lint fmt --diff
           - name: Dependencies
+            task: dependencies
             lint: false
             command: go mod tidy -diff && go mod verify
           - name: Lint
+            task: lint
             lint: true
             command: golangci-lint config verify && golangci-lint run ./...
           - name: Architecture
+            task: architecture
             lint: false
             command: go test ./tests/architecture -run '^TestProjectStructure$' -v -count=1
           - name: Unit Tests
+            task: unit-tests
             lint: false
-            command: go test ./... -skip '^(TestDepguard|TestAllowedGoPaths|TestProjectStructure)$' -v -count=1 -coverprofile=coverage.out
+            command: mkdir -p coverage && go test ./... -skip '^(TestDepguard|TestAllowedGoPaths|TestProjectStructure)$' -v -count=1 -coverprofile=coverage/coverage.out
           - name: Race Detection
+            task: race-detection
             lint: false
             command: go test -race ./... -skip '^(TestDepguard|TestAllowedGoPaths|TestProjectStructure)$' -count=1
           - name: Build
+            task: build
             lint: false
             command: go build ./...
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Restore backend result
+        id: cache
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
+        with:
+          task: backend-${{ matrix.task }}
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)docs/**
+          context: backend-v1;command=${{ matrix.command }};lint=v2.15.0;go=local;gowork=off
+          force: ${{ inputs.force }}
+          report: ${{ matrix.task == 'unit-tests' && 'coverage' || '' }}
       - uses: actions/setup-go@v6
+        if: steps.cache.outputs.hit != 'true'
         with:
           go-version-file: go.mod
           cache-dependency-path: |
             go.mod
             go.sum
       - name: Install pinned linter
-        if: matrix.lint
+        if: matrix.lint && steps.cache.outputs.hit != 'true'
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           golangci-lint version
+      - name: Backend cache hit
+        if: steps.cache.outputs.hit == 'true'
+        run: echo "Reused the successful backend result."
+
       - name: Run check
-        shell: bash
-        env:
-          CHECK_COMMAND: ${{ matrix.command }}
-        run: |
-          set -o pipefail
-          bash -e -o pipefail -c "$CHECK_COMMAND" 2>&1 | tee check.log
-      - name: Upload diagnostics
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
-          name: backend-${{ matrix.name }}
-          path: |
-            check.log
-            coverage.out
-          if-no-files-found: warn
-          retention-days: 7
+          task: backend-${{ matrix.task }}
+          command: ${{ matrix.command }}
+          hit: ${{ steps.cache.outputs.hit }}
+          key: ${{ steps.cache.outputs.key }}
+          force: ${{ inputs.force }}
+          report: ${{ matrix.task == 'unit-tests' && 'coverage' || '' }}
 
   quality-gate:
     name: Quality Gate
@@ -79,10 +100,19 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Validate results
-        env:
-          RESULT: ${{ needs.checks.result }}
-        run: |
-          echo "## Backend Quality Gate" >> "$GITHUB_STEP_SUMMARY"
-          echo "Matrix result: $RESULT" >> "$GITHUB_STEP_SUMMARY"
-          test "$RESULT" = success
+      - name: Generate summary and validate results
+        uses: ai-review-platform/pipeline/actions/quality-report@v1.0.0
+        with:
+          title: Backend Quality Gate
+          results: ${{ toJSON(needs) }}
+          token: ${{ github.token }}
+          checks: |
+            [
+              {"need":"checks","job":"Format","step":"Run check","hit_step":"Backend cache hit","label":"Format","restore":"Restore backend result","artifact":"backend-format-report"},
+              {"need":"checks","job":"Dependencies","step":"Run check","hit_step":"Backend cache hit","label":"Dependencies","restore":"Restore backend result","artifact":"backend-dependencies-report"},
+              {"need":"checks","job":"Lint","step":"Run check","hit_step":"Backend cache hit","label":"Lint","restore":"Restore backend result","artifact":"backend-lint-report"},
+              {"need":"checks","job":"Architecture","step":"Run check","hit_step":"Backend cache hit","label":"Architecture","restore":"Restore backend result","artifact":"backend-architecture-report"},
+              {"need":"checks","job":"Unit Tests","step":"Run check","hit_step":"Backend cache hit","label":"Unit Tests","restore":"Restore backend result","artifact":"backend-unit-tests-report"},
+              {"need":"checks","job":"Race Detection","step":"Run check","hit_step":"Backend cache hit","label":"Race Detection","restore":"Restore backend result","artifact":"backend-race-detection-report"},
+              {"need":"checks","job":"Build","step":"Run check","hit_step":"Backend cache hit","label":"Build","restore":"Restore backend result","artifact":"backend-build-report"}
+            ]
