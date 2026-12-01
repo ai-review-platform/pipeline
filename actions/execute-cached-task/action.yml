@@ -46,7 +46,7 @@ runs:
         fi
     - name: Upload diagnostics
       if: ${{ !cancelled() }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: ${{ inputs.task }}-report
         path: |
@@ -56,7 +56,7 @@ runs:
         retention-days: 7
     - name: Save result
       if: ${{ !cancelled() && steps.check.outcome == 'success' && inputs.force != 'true' }}
-      uses: ai-review-platform/pipeline/actions/save-task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      uses: ai-review-platform/pipeline/actions/save-task-cache@6eccefaf0de16c7dc6051b62beb8329c777b5ed4
       with:
         task: ${{ inputs.task }}
         key: ${{ inputs.key }}
