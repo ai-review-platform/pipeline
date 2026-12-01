@@ -86,6 +86,37 @@ class HashTests(unittest.TestCase):
         (self.root / "src/main.go").write_text("unstaged", encoding="utf-8")
         self.assertNotEqual(old, self.hash())
 
+    def metadata_hash(self):
+        return module.input_hash(self.root, ["."], "context", [":(glob)src/**/*.scss"])[0]
+
+    def test_metadata_content_change_is_ignored(self):
+        self.write("src/app.scss", ".a {}")
+        old = self.metadata_hash()
+        self.write("src/app.scss", ".b {}")
+        self.assertEqual(old, self.metadata_hash())
+        self.write("src/main.go", "changed")
+        self.assertNotEqual(old, self.metadata_hash())
+
+    def test_metadata_add_rename_delete(self):
+        old = self.metadata_hash()
+        self.write("src/app.scss", "")
+        added = self.metadata_hash()
+        self.assertNotEqual(old, added)
+        self.git("mv", "src/app.scss", "src/other.scss")
+        self.assertNotEqual(added, self.metadata_hash())
+        self.git("rm", "-f", "src/other.scss")
+        self.assertEqual(old, self.metadata_hash())
+
+    def test_metadata_missing_checkout_fails(self):
+        self.write("src/app.scss", "")
+        (self.root / "src/app.scss").unlink()
+        with self.assertRaises(ValueError):
+            self.metadata_hash()
+
+    def test_metadata_policy_changes_hash(self):
+        self.write("src/app.scss", "")
+        self.assertNotEqual(self.metadata_hash(), module.input_hash(self.root, ["."], "context")[0])
+
 
 if __name__ == "__main__":
     unittest.main()
