@@ -252,6 +252,12 @@ jobs:
   e2e:
     name: E2E (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 15
 
     strategy:
@@ -266,8 +272,10 @@ jobs:
 
       - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Verify Playwright image compatibility
+        run: |
+          node -e 'const version = require("@playwright/test/package.json").version; if (version !== "1.65.1") throw new Error("Playwright image version mismatch: " + version); console.log("Playwright " + version)'
+          node -e 'const fs = require("node:fs"); const { chromium } = require("playwright"); fs.accessSync(chromium.executablePath(), fs.constants.X_OK); console.log(chromium.executablePath())'
 
       - name: Run Playwright shard
         id: playwright
