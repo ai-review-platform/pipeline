@@ -1,0 +1,22 @@
+name: Hash task inputs
+description: Hash selected tracked files and explicit execution context
+inputs:
+  paths:
+    description: Newline-separated Git pathspecs, including exclusions if needed
+    required: true
+  context:
+    description: Tool versions, task identity and pipeline revision
+    required: true
+outputs:
+  hash:
+    description: SHA256 of input manifest
+    value: ${{ steps.hash.outputs.hash }}
+runs:
+  using: composite
+  steps:
+    - id: hash
+      shell: bash
+      env:
+        TASK_PATHS: ${{ inputs.paths }}
+        TASK_CONTEXT: ${{ inputs.context }}
+      run: python3 "$GITHUB_ACTION_PATH/hash_inputs.py"
