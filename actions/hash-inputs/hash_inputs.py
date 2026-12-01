@@ -18,7 +18,7 @@ def input_hash(root, paths, context, metadata_paths=None):
         raise ValueError("Both pathspecs and execution context are required")
     metadata_paths = metadata_paths or []
     entries = tracked_entries(root, paths)
-    metadata = {entry.split(b"\t", 1)[1] for entry in tracked_entries(root, metadata_paths)}
+    metadata_names = {entry.split(b"\t", 1)[1] for entry in tracked_entries(root, metadata_paths)}
     digest = hashlib.sha256()
 
     def add(data):
@@ -33,7 +33,7 @@ def input_hash(root, paths, context, metadata_paths=None):
     for spec in metadata_paths:
         add(spec.encode())
     count = 0
-    for entry in sorted(filter(None, entries)):
+    for entry in sorted(entries, key=lambda entry: entry.split(b"\t", 1)[1]):
         metadata, name = entry.split(b"\t", 1)
         mode, _, stage = metadata.split()
         if stage != b"0" or mode not in (b"100644", b"100755", b"120000"):
@@ -45,7 +45,7 @@ def input_hash(root, paths, context, metadata_paths=None):
             raise ValueError("Symlink inputs are unsupported; refusing to cache")
         if not path.is_file():
             raise ValueError("Missing or unsupported checkout input")
-        if name in metadata:
+        if name in metadata_names:
             add(b"metadata-only")
         else:
             add(b"file")
