@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CI: true
@@ -312,6 +313,9 @@ jobs:
 
   quality-gate:
     name: Quality Gate
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: ${{ always() }}
@@ -327,37 +331,21 @@ jobs:
 
     steps:
       - name: Generate summary and validate results
-        shell: bash
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          {
-            echo "## Frontend Quality Gate"
-            echo ""
-            echo "| Check | Result |"
-            echo "| --- | --- |"
-
-            echo "$RESULTS" | jq -r '
-              to_entries[] |
-              "| \(.key) | \(
-                if .value.result == "success" and .value.outputs.status == "CACHED" then "♻️ Cached"
-                elif .value.result == "success" and .value.outputs.status == "BYPASS" then "✅ Bypass"
-                elif .value.result == "success" then "✅ Passed"
-                elif .value.result == "failure" then "❌ Failed"
-                elif .value.result == "cancelled" then "⚪ Cancelled"
-                else "⚠️ Skipped"
-                end
-              ) |"
-            '
-            echo ""
-            echo "### Lint details"
-            echo "$RESULTS" | jq -r '.lint.outputs | to_entries[] | "- \(.key): \(.value // "unknown")"'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if echo "$RESULTS" | jq -e \
-            'all(.[]; .result == "success")' > /dev/null; then
-            echo "Quality Gate passed."
-          else
-            echo "::error::One or more required checks failed."
-            exit 1
-          fi
+        uses: ai-review-platform/pipeline/actions/quality-report@5fc3861fe1ebb4bdc4efda1407b502fbc6ed18c7
+        with:
+          title: Frontend Quality Gate
+          results: ${{ toJSON(needs) }}
+          token: ${{ github.token }}
+          checks: |
+            [
+              {"need":"format","job":"Format","step":"Format","label":"Format","output":"status","restore":"Restore Format result","artifact":"frontend-format-report"},
+              {"need":"lint","job":"Lint","step":"ESLint","label":"ESLint","output":"eslint","restore":"Restore ESLint result","artifact":"frontend-eslint-report"},
+              {"need":"lint","job":"Lint","step":"Stylelint","label":"Stylelint","output":"stylelint","restore":"Restore Stylelint result","artifact":"frontend-stylelint-report"},
+              {"need":"lint","job":"Lint","step":"FSD structure","label":"FSD Structure","output":"structure"},
+              {"need":"typecheck","job":"Typecheck","step":"Typecheck","label":"Typecheck","output":"status","restore":"Restore Typecheck result","artifact":"frontend-typecheck-report"},
+              {"need":"unit","job":"Unit Tests","step":"Unit Tests","label":"Unit Tests + Coverage","output":"status","restore":"Restore Unit Tests result","artifact":"frontend-unit-report"},
+              {"need":"build","job":"Build","step":"Build","label":"Build","output":"status","restore":"Restore Build result","artifact":"frontend-build-report"},
+              {"need":"e2e","job":"E2E (1/2)","step":"Run Playwright shard","label":"E2E (1/2)","artifact":"playwright-shard-1"},
+              {"need":"e2e","job":"E2E (2/2)","step":"Run Playwright shard","label":"E2E (2/2)","artifact":"playwright-shard-2"},
+              {"need":"merge-reports","job":"Merge Playwright Reports","step":"Merge reports","label":"Merge Playwright Reports","artifact":"playwright-report"}
+            ]
