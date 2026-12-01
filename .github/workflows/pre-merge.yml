@@ -1,0 +1,59 @@
+name: Pre-merge Pipeline
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: Repository checks to run (frontend or backend)
+        type: string
+        required: true
+      force:
+        description: Run checks without task result cache
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  frontend:
+    if: inputs.project == 'frontend'
+    uses: ./.github/workflows/frontend.yml
+    with:
+      force: ${{ inputs.force }}
+
+  frontend-infrastructure:
+    if: inputs.project == 'frontend'
+    uses: ./.github/workflows/frontend-infrastructure.yml
+
+  backend:
+    if: inputs.project == 'backend'
+    uses: ./.github/workflows/backend.yml
+    with:
+      force: ${{ inputs.force }}
+
+  backend-infrastructure:
+    if: inputs.project == 'backend'
+    uses: ./.github/workflows/backend-infrastructure.yml
+
+  gate:
+    name: Pre-merge Gate
+    needs: [frontend, frontend-infrastructure, backend, backend-infrastructure]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: ${{ inputs.project }}
+      FRONTEND: ${{ needs.frontend.result }}
+      FRONTEND_INFRASTRUCTURE: ${{ needs.frontend-infrastructure.result }}
+      BACKEND: ${{ needs.backend.result }}
+      BACKEND_INFRASTRUCTURE: ${{ needs.backend-infrastructure.result }}
+    steps:
+      - name: Require CI and infrastructure checks
+        shell: bash
+        run: |
+          case "$PROJECT" in
+            frontend) [[ "$FRONTEND" == success && "$FRONTEND_INFRASTRUCTURE" == success ]] ;;
+            backend) [[ "$BACKEND" == success && "$BACKEND_INFRASTRUCTURE" == success ]] ;;
+            *) echo "::error::Unsupported project: $PROJECT"; exit 1 ;;
+          esac

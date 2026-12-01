@@ -79,3 +79,36 @@ jobs:
             normal) [[ "$HIT" == true || "$OUTCOME" == success ]] ;;
           esac
           printf 'Scenario: %s; hit: %s; execution: %s\n' "$SCENARIO" "$HIT" "$OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+
+  gate:
+    name: Pipeline Quality Gate
+    needs: [hash-tests, cache-contract]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    env:
+      TESTS: ${{ needs.hash-tests.result }}
+      CONTRACT: ${{ needs.cache-contract.result }}
+    steps:
+      - run: test "$TESTS" = success && test "$CONTRACT" = success
+
+  release:
+    name: Publish pipeline version
+    needs: gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish immutable v1.0.0 tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v1.0.0
+        shell: bash
+        run: |
+          ref="repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION"
+          if sha=$(gh api "$ref" --jq .object.sha); then
+            echo "$VERSION already exists at $sha"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA"
+          fi

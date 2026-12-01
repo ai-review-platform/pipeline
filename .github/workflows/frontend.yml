@@ -163,7 +163,12 @@ jobs:
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-          context: frontend-typecheck-v3;command=npm run check-types;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+            :(exclude)e2e/**
+            :(exclude)playwright.config.*
+            :(exclude)scripts/eslint/**
+            :(exclude)scripts/stylelint/**
+            :(exclude)scripts/architecture/**
+          context: frontend-typecheck-v4;command=npm run check-types;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
       - name: Setup frontend
@@ -201,7 +206,12 @@ jobs:
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-          context: frontend-unit-v3;command=npm run test:coverage;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+            :(exclude)e2e/**
+            :(exclude)playwright.config.*
+            :(exclude)scripts/eslint/**
+            :(exclude)scripts/stylelint/**
+            :(exclude)scripts/architecture/**
+          context: frontend-unit-v4;command=npm run test:coverage;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
           report: coverage
 
@@ -241,7 +251,14 @@ jobs:
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-          context: frontend-build-v3;command=npm run build;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
+            :(exclude)e2e/**
+            :(exclude)playwright.config.*
+            :(exclude)scripts/eslint/**
+            :(exclude)scripts/stylelint/**
+            :(exclude)scripts/architecture/**
+            :(exclude)src/**/*.spec.ts
+            :(exclude)src/**/*.test.ts
+          context: frontend-build-v4;command=npm run build;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
       - name: Setup frontend
@@ -261,13 +278,9 @@ jobs:
   e2e:
     name: E2E (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
-      options: --ipc=host
-    defaults:
-      run:
-        shell: bash
     timeout-minutes: 15
+    env:
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble
 
     strategy:
       fail-fast: false
@@ -279,25 +292,63 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
-
-      - name: Verify Playwright image compatibility
-        run: |
-          node -e 'const version = require("@playwright/test/package.json").version; if (version !== "1.65.1") throw new Error("Playwright image version mismatch: " + version); console.log("Playwright " + version)'
-          node -e 'const fs = require("node:fs"); const { chromium } = require("playwright"); fs.accessSync(chromium.executablePath(), fs.constants.X_OK); console.log(chromium.executablePath())'
+      - name: Restore Playwright shard result
+        id: cache
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
+        with:
+          task: frontend-e2e-${{ matrix.shard }}
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)AGENTS.md
+            :(exclude)docs/**
+          context: frontend-e2e-v1;shard=${{ matrix.shard }}/2;image=${{ env.PLAYWRIGHT_IMAGE }};npm=11.19.1
+          force: ${{ inputs.force }}
+          report: blob-report
 
       - name: Run Playwright shard
         id: playwright
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
+        if: steps.cache.outputs.hit != 'true'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -e -o pipefail
+          result="$RUNNER_TEMP/task-results/frontend-e2e-$SHARD"
+          mkdir -p "$result"
+          node_version=$(cat .nvmrc)
+          docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" \
+            -e CI=true -e HUSKY=0 -e HOME=/tmp -e SHARD -e NODE_VERSION="$node_version" \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace "$PLAYWRIGHT_IMAGE" \
+            bash -e -o pipefail -c '
+              npm install --prefix /tmp/toolchain --no-fund "node@${NODE_VERSION#v}" npm@11.19.1
+              export PATH="/tmp/toolchain/node_modules/.bin:$PATH"
+              npm ci --no-fund
+              node -e '\''const version = require("@playwright/test/package.json").version; if (version !== "1.65.1") throw new Error("Playwright image version mismatch: " + version);'\''
+              npm run test:e2e -- --shard="$SHARD/2"
+            ' 2>&1 | tee "$result/check.log"
+          compgen -G 'blob-report/*.zip' > /dev/null
+          cp -a -- blob-report "$result/report"
+
+      - name: Save Playwright shard result
+        if: ${{ steps.playwright.outcome == 'success' && !inputs.force }}
+        uses: ai-review-platform/pipeline/actions/save-task-cache@6eccefaf0de16c7dc6051b62beb8329c777b5ed4
+        with:
+          task: frontend-e2e-${{ matrix.shard }}
+          key: ${{ steps.cache.outputs.key }}
+          outcome: ${{ steps.playwright.outcome }}
 
       - name: Upload shard report
-        if: ${{ !cancelled() && (steps.playwright.outcome == 'success' || steps.playwright.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.cache.outputs.hit == 'true' || steps.playwright.outcome == 'success' || steps.playwright.outcome == 'failure') }}
         uses: actions/upload-artifact@v6
         with:
           name: playwright-shard-${{ matrix.shard }}
-          path: blob-report/
-          if-no-files-found: error
+          path: ${{ steps.cache.outputs.hit == 'true' && format('{0}/task-results/frontend-e2e-{1}/report/*.zip', runner.temp, matrix.shard) || 'blob-report/*.zip' }}
+          if-no-files-found: ${{ steps.playwright.outcome == 'failure' && 'warn' || 'error' }}
           retention-days: 7
+
+      - name: Playwright cache hit
+        if: steps.cache.outputs.hit == 'true'
+        run: echo "Reused the successful shard report without starting Docker."
 
   merge-reports:
     name: Merge Playwright Reports
@@ -383,7 +434,7 @@ jobs:
 
     steps:
       - name: Generate summary and validate results
-        uses: ai-review-platform/pipeline/actions/quality-report@9c63224dac8956202ea58545226220881eeee502
+        uses: ai-review-platform/pipeline/actions/quality-report@v1.0.0
         with:
           title: Frontend Quality Gate
           results: ${{ toJSON(needs) }}
@@ -397,7 +448,7 @@ jobs:
               {"need":"typecheck","job":"Typecheck","step":"Typecheck","label":"Typecheck","output":"status","restore":"Restore Typecheck result","artifact":"frontend-typecheck-report"},
               {"need":"unit","job":"Unit Tests","step":"Unit Tests","label":"Unit Tests + Coverage","output":"status","restore":"Restore Unit Tests result","artifact":"frontend-unit-report"},
               {"need":"build","job":"Build","step":"Build","label":"Build","output":"status","restore":"Restore Build result","artifact":"frontend-build-report"},
-              {"need":"e2e","job":"E2E (1/2)","step":"Run Playwright shard","label":"E2E (1/2)","artifact":"playwright-shard-1"},
-              {"need":"e2e","job":"E2E (2/2)","step":"Run Playwright shard","label":"E2E (2/2)","artifact":"playwright-shard-2"},
+              {"need":"e2e","job":"E2E (1/2)","step":"Run Playwright shard","hit_step":"Playwright cache hit","restore":"Restore Playwright shard result","label":"E2E (1/2)","artifact":"playwright-shard-1"},
+              {"need":"e2e","job":"E2E (2/2)","step":"Run Playwright shard","hit_step":"Playwright cache hit","restore":"Restore Playwright shard result","label":"E2E (2/2)","artifact":"playwright-shard-2"},
               {"need":"merge-reports","job":"Merge Playwright Reports","step":"Merge reports","label":"Merge Playwright Reports","artifact":"playwright-report","expected_reports":2}
             ]
