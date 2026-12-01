@@ -29,7 +29,7 @@ jobs:
 
       - name: Restore Format result
         id: cache_format
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@271ef5e8c087e9ecdec185de1855e976fb4a5cdf
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-format
           paths: |
@@ -66,7 +66,7 @@ jobs:
 
       - name: Restore ESLint result
         id: cache_eslint
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@271ef5e8c087e9ecdec185de1855e976fb4a5cdf
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-eslint
           paths: |
@@ -83,7 +83,7 @@ jobs:
 
       - name: Restore Stylelint result
         id: cache_stylelint
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@271ef5e8c087e9ecdec185de1855e976fb4a5cdf
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-stylelint
           paths: |
@@ -155,7 +155,7 @@ jobs:
 
       - name: Restore Typecheck result
         id: cache_typecheck
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@271ef5e8c087e9ecdec185de1855e976fb4a5cdf
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-typecheck
           paths: |
@@ -193,7 +193,7 @@ jobs:
 
       - name: Restore Unit Tests result
         id: cache_unit
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@271ef5e8c087e9ecdec185de1855e976fb4a5cdf
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-unit
           paths: |
@@ -233,7 +233,7 @@ jobs:
 
       - name: Restore Build result
         id: cache_build
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@271ef5e8c087e9ecdec185de1855e976fb4a5cdf
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@f8bbd661ef7d168db81f28cd79761ba31d224246
         with:
           task: frontend-build
           paths: |
