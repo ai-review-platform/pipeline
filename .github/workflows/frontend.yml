@@ -270,18 +270,22 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright shard
+        id: playwright
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
 
       - name: Upload shard report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.playwright.outcome == 'success' || steps.playwright.outcome == 'failure') }}
         uses: actions/upload-artifact@v6
         with:
           name: playwright-shard-${{ matrix.shard }}
           path: blob-report/
+          if-no-files-found: error
           retention-days: 7
 
   merge-reports:
     name: Merge Playwright Reports
+    outputs:
+      received_reports: ${{ steps.count.outputs.received }}
     needs: e2e
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -299,17 +303,48 @@ jobs:
         with:
           pattern: playwright-shard-*
           path: blob-reports
-          merge-multiple: true
+          merge-multiple: false
+
+      - name: Count shard reports
+        id: count
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p merged-blobs
+          received=0
+          for shard in 1 2; do
+            dir="blob-reports/playwright-shard-$shard"
+            if [[ -d "$dir" ]] && compgen -G "$dir/*.zip" > /dev/null; then
+              received=$((received + 1))
+              for blob in "$dir"/*.zip; do
+                cp -- "$blob" "merged-blobs/$shard-$(basename "$blob")"
+              done
+            fi
+          done
+          echo "received=$received" >> "$GITHUB_OUTPUT"
+          echo "Shard reports: $received/2"
+          if [[ "$received" == 0 ]]; then
+            echo '::error::No shard reports available'
+            exit 1
+          fi
+          if [[ "$received" != 2 ]]; then
+            echo '::warning::Partial Playwright report'
+          fi
 
       - name: Merge reports
-        run: npx playwright merge-reports --reporter html ./blob-reports
+        run: npx playwright merge-reports --reporter html ./merged-blobs
 
       - name: Upload Playwright HTML report
         uses: actions/upload-artifact@v6
         with:
           name: playwright-report
           path: playwright-report/
+          if-no-files-found: error
           retention-days: 7
+
+      - name: Require complete reports for successful E2E
+        if: ${{ needs.e2e.result == 'success' }}
+        run: test '${{ steps.count.outputs.received }}' = 2
 
   quality-gate:
     name: Quality Gate
@@ -331,7 +366,7 @@ jobs:
 
     steps:
       - name: Generate summary and validate results
-        uses: ai-review-platform/pipeline/actions/quality-report@5fc3861fe1ebb4bdc4efda1407b502fbc6ed18c7
+        uses: ai-review-platform/pipeline/actions/quality-report@9c63224dac8956202ea58545226220881eeee502
         with:
           title: Frontend Quality Gate
           results: ${{ toJSON(needs) }}
@@ -347,5 +382,5 @@ jobs:
               {"need":"build","job":"Build","step":"Build","label":"Build","output":"status","restore":"Restore Build result","artifact":"frontend-build-report"},
               {"need":"e2e","job":"E2E (1/2)","step":"Run Playwright shard","label":"E2E (1/2)","artifact":"playwright-shard-1"},
               {"need":"e2e","job":"E2E (2/2)","step":"Run Playwright shard","label":"E2E (2/2)","artifact":"playwright-shard-2"},
-              {"need":"merge-reports","job":"Merge Playwright Reports","step":"Merge reports","label":"Merge Playwright Reports","artifact":"playwright-report"}
+              {"need":"merge-reports","job":"Merge Playwright Reports","step":"Merge reports","label":"Merge Playwright Reports","artifact":"playwright-report","expected_reports":2}
             ]

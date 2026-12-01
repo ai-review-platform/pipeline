@@ -68,6 +68,56 @@ class ReportTests(unittest.TestCase):
             {"name": "frontend-eslint-report", "id": 42, "expired": True}])
         self.assertNotIn("/artifacts/42", summary)
 
+    def test_setup_failure_blocks_check(self):
+        self.job["conclusion"] = "failure"
+        self.job["steps"].insert(0, {"name": "Install Chromium", "conclusion": "failure"})
+        self.job["steps"][1]["conclusion"] = "skipped"
+        self.result["lint"] = {"result": "failure", "outputs": {}}
+        summary, ok = self.render()
+        self.assertFalse(ok)
+        self.assertIn("❌ Failed", summary)
+        self.assertIn("Blocked by Install Chromium; check not run", summary)
+        self.assertIn("Executed: 0", summary)
+        self.assertIn("Failed: 1", summary)
+
+    def test_sibling_cache_survives_job_failure(self):
+        self.job["conclusion"] = "failure"
+        self.job["steps"].append({"name": "Stylelint", "conclusion": "failure"})
+        self.result["lint"]["result"] = "failure"
+        summary, ok = self.render()
+        self.assertFalse(ok)
+        self.assertIn("♻️ Cached", summary)
+        self.assertIn("Cache HIT", summary)
+
+    def test_partial_report(self):
+        self.check["expected_reports"] = 2
+        self.check.pop("output")
+        self.result["lint"]["outputs"] = {"received_reports": "1"}
+        summary, _ = self.render()
+        self.assertIn("⚠️ Partial", summary)
+        self.assertIn("Only 1/2 shard reports available", summary)
+
+    def test_complete_report(self):
+        self.check["expected_reports"] = 2
+        self.check.pop("output")
+        self.result["lint"]["outputs"] = {"received_reports": "2"}
+        summary, ok = self.render()
+        self.assertTrue(ok)
+        self.assertIn("2/2 shard reports available", summary)
+        self.assertNotIn("⚠️ Partial", summary)
+
+    def test_report_count_unknown(self):
+        self.check["expected_reports"] = 2
+        self.check.pop("output")
+        summary, _ = self.render()
+        self.assertIn("Shard report completeness unavailable", summary)
+
+    def test_ordinary_skip_remains_skipped(self):
+        self.job["conclusion"] = "success"
+        self.job["steps"][0]["conclusion"] = "skipped"
+        summary, _ = self.render()
+        self.assertIn("⚠️ Skipped", summary)
+
 
 if __name__ == "__main__":
     unittest.main()
