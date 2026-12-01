@@ -33,7 +33,7 @@ runs:
         rm -rf -- "$RUNNER_TEMP/task-results/$TASK"
     - id: restore
       if: inputs.force != 'true'
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v5
       with:
         path: ${{ runner.temp }}/task-results/${{ inputs.task }}
         key: ${{ steps.prepare.outputs.key }}

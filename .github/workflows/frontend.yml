@@ -29,7 +29,7 @@ jobs:
 
       - name: Restore Format result
         id: cache_format
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-format
           paths: |
@@ -43,7 +43,7 @@ jobs:
 
       - name: Format
         id: task_format
-        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-format
           command: npm run format:check
@@ -66,7 +66,7 @@ jobs:
 
       - name: Restore ESLint result
         id: cache_eslint
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-eslint
           paths: |
@@ -79,7 +79,7 @@ jobs:
 
       - name: Restore Stylelint result
         id: cache_stylelint
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-stylelint
           paths: |
@@ -109,7 +109,7 @@ jobs:
       - name: ESLint
         id: task_eslint
         if: ${{ !cancelled() && (steps.setup.outcome == 'success' || steps.node.outcome == 'success') }}
-        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-eslint
           command: npm run lint
@@ -120,7 +120,7 @@ jobs:
       - name: Stylelint
         id: task_stylelint
         if: ${{ !cancelled() && (steps.setup.outcome == 'success' || steps.node.outcome == 'success') }}
-        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-stylelint
           command: npm run lint:styles
@@ -146,7 +146,7 @@ jobs:
 
       - name: Restore Typecheck result
         id: cache_typecheck
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-typecheck
           paths: |
@@ -163,7 +163,7 @@ jobs:
 
       - name: Typecheck
         id: task_typecheck
-        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-typecheck
           command: npm run check-types
@@ -184,7 +184,7 @@ jobs:
 
       - name: Restore Unit Tests result
         id: cache_unit
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-unit
           paths: |
@@ -202,7 +202,7 @@ jobs:
 
       - name: Unit Tests
         id: task_unit
-        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-unit
           command: npm run test:coverage
@@ -224,7 +224,7 @@ jobs:
 
       - name: Restore Build result
         id: cache_build
-        uses: ai-review-platform/pipeline/actions/prepare-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/prepare-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-build
           paths: |
@@ -241,7 +241,7 @@ jobs:
 
       - name: Build
         id: task_build
-        uses: ai-review-platform/pipeline/actions/execute-cached-task@3f96db30b4616ea0584bca58b3f9c679387a240b
+        uses: ai-review-platform/pipeline/actions/execute-cached-task@c75aa881c62ec8b250c0830909ba73628880aa8b
         with:
           task: frontend-build
           command: npm run build
@@ -274,7 +274,7 @@ jobs:
 
       - name: Upload shard report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-shard-${{ matrix.shard }}
           path: blob-report/
@@ -295,7 +295,7 @@ jobs:
       - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
 
       - name: Download shard reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: playwright-shard-*
           path: blob-reports
@@ -305,7 +305,7 @@ jobs:
         run: npx playwright merge-reports --reporter html ./blob-reports
 
       - name: Upload Playwright HTML report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-report
           path: playwright-report/

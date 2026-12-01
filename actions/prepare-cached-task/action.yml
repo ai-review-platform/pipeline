@@ -46,7 +46,7 @@ runs:
         context: ${{ steps.environment.outputs.context }}
     - name: Restore result
       id: restore
-      uses: ai-review-platform/pipeline/actions/task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      uses: ai-review-platform/pipeline/actions/task-cache@6eccefaf0de16c7dc6051b62beb8329c777b5ed4
       with:
         task: ${{ inputs.task }}
         hash: ${{ steps.hash.outputs.hash }}
