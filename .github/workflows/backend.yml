@@ -1,0 +1,88 @@
+name: Backend CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOWORK: off
+
+jobs:
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format
+            lint: true
+            command: golangci-lint fmt --diff
+          - name: Dependencies
+            lint: false
+            command: go mod tidy -diff && go mod verify
+          - name: Lint
+            lint: true
+            command: golangci-lint config verify && golangci-lint run ./...
+          - name: Architecture
+            lint: false
+            command: go test ./tests/architecture -run '^TestProjectStructure$' -v -count=1
+          - name: Unit Tests
+            lint: false
+            command: go test ./... -skip '^(TestDepguard|TestAllowedGoPaths|TestProjectStructure)$' -v -count=1 -coverprofile=coverage.out
+          - name: Race Detection
+            lint: false
+            command: go test -race ./... -skip '^(TestDepguard|TestAllowedGoPaths|TestProjectStructure)$' -count=1
+          - name: Build
+            lint: false
+            command: go build ./...
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Install pinned linter
+        if: matrix.lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          golangci-lint version
+      - name: Run check
+        shell: bash
+        env:
+          CHECK_COMMAND: ${{ matrix.command }}
+        run: |
+          set -o pipefail
+          bash -e -o pipefail -c "$CHECK_COMMAND" 2>&1 | tee check.log
+      - name: Upload diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-${{ matrix.name }}
+          path: |
+            check.log
+            coverage.out
+          if-no-files-found: warn
+          retention-days: 7
+
+  quality-gate:
+    name: Quality Gate
+    needs: checks
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate results
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "## Backend Quality Gate" >> "$GITHUB_STEP_SUMMARY"
+          echo "Matrix result: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          test "$RESULT" = success

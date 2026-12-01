@@ -1,0 +1,31 @@
+name: Backend Infrastructure CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOWORK: off
+
+jobs:
+  infrastructure:
+    name: Infrastructure Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Install pinned linter
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+      - name: Test infrastructure rules
+        run: go test ./tests/architecture -run '^(TestDepguard|TestAllowedGoPaths)$' -v -count=1
