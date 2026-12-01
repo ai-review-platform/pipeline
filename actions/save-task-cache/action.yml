@@ -1,0 +1,32 @@
+name: Save task cache
+description: Save a successful task log from a trusted main push
+inputs:
+  task:
+    description: Task identifier
+    required: true
+  key:
+    description: Exact cache key
+    required: true
+  outcome:
+    description: Actual check step outcome
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      if: inputs.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        KEY: ${{ inputs.key }}
+      run: |
+        set -eu
+        [[ "$TASK" =~ ^[a-zA-Z0-9_-]+$ ]]
+        dir="$RUNNER_TEMP/task-results/$TASK"
+        test -f "$dir/check.log"
+        printf '%s\n' "$KEY" > "$dir/success"
+    - if: steps.prepare.outcome == 'success'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/task-results/${{ inputs.task }}
+        key: ${{ inputs.key }}
