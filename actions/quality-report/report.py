@@ -37,20 +37,52 @@ def status_for(check, need, job, step):
     output = need.get("outputs", {}).get(check.get("output", ""), "")
     if job and job.get("conclusion") == "cancelled":
         return "CANCELLED"
-    if step and step.get("conclusion") in ("failure", "cancelled", "skipped"):
-        return step["conclusion"].upper()
+    conclusion = (step or {}).get("conclusion")
+    if conclusion == "failure":
+        return "FAILED"
+    if conclusion == "cancelled":
+        return "CANCELLED"
+    if conclusion == "skipped":
+        # A check blocked by a failed setup is not a successful skip.
+        return "FAILED" if job and job.get("conclusion") == "failure" else "SKIPPED"
     if output in ("CACHED", "PASSED", "BYPASS", "FAILED"):
         return output
     if output in ("success", "failure", "cancelled", "skipped"):
         return {"success": "PASSED", "failure": "FAILED",
                 "cancelled": "CANCELLED", "skipped": "SKIPPED"}[output]
-    if step and step.get("conclusion") == "success":
+    if conclusion == "success":
         return "PASSED" if not check.get("output") else "UNKNOWN"
     if job:
         return {"failure": "FAILED", "cancelled": "CANCELLED",
                 "skipped": "SKIPPED"}.get(job.get("conclusion"), "UNKNOWN")
     return {"failure": "FAILED", "cancelled": "CANCELLED",
             "skipped": "SKIPPED"}.get(need.get("result"), "UNKNOWN")
+
+
+def reason_for(check, status, job, step):
+    if status == "CACHED":
+        return "Cache HIT"
+    if status == "BYPASS":
+        return "Forced execution"
+    if status == "FAILED":
+        if step and step.get("conclusion") == "failure":
+            return f"{step['name']} failed"
+        failed = [s["name"] for s in (job or {}).get("steps", [])
+                  if s.get("conclusion") == "failure"]
+        if failed:
+            return f"Blocked by {', '.join(failed)}; check not run"
+        return "Job failed; see logs"
+    if status == "CANCELLED":
+        return "Execution cancelled"
+    if status == "SKIPPED":
+        return "Check not run"
+    if status == "UNKNOWN":
+        return "Check metadata unavailable"
+    return "—"
+
+
+def md_cell(value):
+    return str(value).replace("|", "&#124;").replace("\n", " ").replace("\r", " ")
 
 
 def render(title, results, checks, jobs, artifacts, run_url):
@@ -63,26 +95,44 @@ def render(title, results, checks, jobs, artifacts, run_url):
         steps = {s["name"]: s for s in (job or {}).get("steps", [])}
         step = steps.get(check["step"])
         status = status_for(check, need, job, step)
-        if status == "failure".upper():
-            status = "FAILED"
+        reason = reason_for(check, status, job, step)
+        if "expected_reports" in check:
+            received = need.get("outputs", {}).get("received_reports", "")
+            expected = check["expected_reports"]
+            if received.isdigit():
+                count = int(received)
+                if count < expected and status == "PASSED":
+                    status = "PARTIAL"
+                    reason = f"Only {count}/{expected} shard reports available"
+                elif count < expected:
+                    reason += f"; only {count}/{expected} shard reports available"
+                elif status == "PASSED":
+                    reason = f"{count}/{expected} shard reports available"
+            elif status == "PASSED":
+                status = "UNKNOWN"
+                reason = "Shard report completeness unavailable"
         log = f"[Logs]({job['html_url']})" if job else "—"
         name = check.get("artifact")
         artifact = next((a for a in artifacts if a["name"] == name and not a.get("expired")), None)
         report = f"[Report]({run_url}/artifacts/{artifact['id']})" if artifact else "—"
         rows.append((check["label"], status, duration(step),
-                     duration(steps.get(check.get("restore"))), log, report))
+                     duration(steps.get(check.get("restore"))), log, report, reason,
+                     bool(step and step.get("conclusion") in ("success", "failure"))))
     ok = bool(results) and all(n.get("result") == "success" for n in results.values())
     icons = {"PASSED": "✅ Passed", "CACHED": "♻️ Cached", "BYPASS": "✅ Bypass",
              "FAILED": "❌ Failed", "CANCELLED": "⚪ Cancelled",
-             "SKIPPED": "⚠️ Skipped", "UNKNOWN": "⚠️ Unknown"}
+             "SKIPPED": "⚠️ Skipped", "UNKNOWN": "⚠️ Unknown",
+             "PARTIAL": "⚠️ Partial"}
     lines = [f"## {title}", "", f"**Quality Gate: {'PASSED' if ok else 'FAILED'}**", "",
-             f"Executed: {sum(r[1] in ('PASSED', 'BYPASS', 'FAILED') for r in rows)} · "
+             f"Executed: {sum(r[7] and r[1] != 'CACHED' for r in rows)} · "
              f"Cached: {sum(r[1] == 'CACHED' for r in rows)} · "
-             f"Failed: {sum(r[1] == 'FAILED' for r in rows)}", "",
-             "| Check | Result | Check / report step | Cache preparation | Logs | Artifact |",
-             "| --- | --- | ---: | ---: | --- | --- |"]
-    for label, status, elapsed, restore, log, artifact in rows:
-        lines.append(f"| {label} | {icons[status]} | {elapsed} | {restore} | {log} | {artifact} |")
+             f"Failed: {sum(r[1] == 'FAILED' for r in rows)} · "
+             f"Partial: {sum(r[1] == 'PARTIAL' for r in rows)} · "
+             f"Skipped: {sum(r[1] == 'SKIPPED' for r in rows)}", "",
+             "| Check | Result | Check / report step | Cache preparation | Logs | Artifact | Reason |",
+             "| --- | --- | ---: | ---: | --- | --- | --- |"]
+    for label, status, elapsed, restore, log, artifact, reason, _ in rows:
+        lines.append(f"| {label} | {icons[status]} | {elapsed} | {restore} | {log} | {artifact} | {md_cell(reason)} |")
     lines += ["", "Times are actual step durations (including report handling for cached tasks); "
               "cache preparation includes hashing and restore. Shared setup is excluded.", ""]
     failed = [f"{k}: {v.get('result', 'unknown')}" for k, v in results.items()
