@@ -7,6 +7,9 @@ inputs:
   paths:
     description: Git pathspecs
     required: true
+  metadata-paths:
+    description: Path and mode only inputs
+    default: ''
   context:
     description: Versioned task command and toolchain identity
     required: true
@@ -40,9 +43,10 @@ runs:
         echo "context=$TASK_CONTEXT;image=$ImageVersion;action=$REVISION;report=$REPORT" >> "$GITHUB_OUTPUT"
     - name: Hash inputs
       id: hash
-      uses: ai-review-platform/pipeline/actions/hash-inputs@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+      uses: ai-review-platform/pipeline/actions/hash-inputs@fc1a9f5b9e93836844ef02d47b1ff31e67da0cb3
       with:
         paths: ${{ inputs.paths }}
+        metadata-paths: ${{ inputs.metadata-paths }}
         context: ${{ steps.environment.outputs.context }}
     - name: Restore result
       id: restore
