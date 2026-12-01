@@ -73,8 +73,6 @@ jobs:
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-            :(exclude,glob)src/**/*.scss
-            :(exclude,glob)src/**/*.css
           context: frontend-eslint-v3;command=npm run lint;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
@@ -155,8 +153,6 @@ jobs:
             :(exclude)README.md
             :(exclude)AGENTS.md
             :(exclude)docs/**
-            :(exclude,glob)src/**/*.scss
-            :(exclude,glob)src/**/*.css
           context: frontend-typecheck-v3;command=npm run check-types;node-setup=6a5fe37ec1d12adf8f55acd83cd8310708718573
           force: ${{ inputs.force }}
 
