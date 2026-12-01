@@ -1,0 +1,26 @@
+name: Quality gate report
+description: Render a single detailed CI summary and enforce required job results
+inputs:
+  title:
+    description: Report title
+    required: true
+  results:
+    description: JSON needs context
+    required: true
+  checks:
+    description: JSON ordered check definitions
+    required: true
+  token:
+    description: Read-only Actions token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Generate unified report
+      shell: bash
+      env:
+        REPORT_TITLE: ${{ inputs.title }}
+        REPORT_RESULTS: ${{ inputs.results }}
+        REPORT_CHECKS: ${{ inputs.checks }}
+        REPORT_TOKEN: ${{ inputs.token }}
+      run: python3 "$GITHUB_ACTION_PATH/report.py"
