@@ -2,6 +2,10 @@ name: Frontend CI
 
 on:
   workflow_call:
+    inputs:
+      force:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,8 +30,8 @@ jobs:
       - name: Prettier
         run: npm run format:check
 
-  lint:
-    name: Lint
+  eslint:
+    name: ESLint
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -36,14 +40,130 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
+      - name: Identify runner image
+        shell: bash
+        run: |
+          test -n "${ImageVersion:-}"
+          echo "TASK_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+
+      - name: Hash inputs
+        id: hash
+        uses: ai-review-platform/pipeline/actions/hash-inputs@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        with:
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)AGENTS.md
+            :(exclude)docs/**
+          context: frontend-eslint-v1;${{ runner.os }};${{ runner.arch }};${{ github.repository }};image=${{ env.TASK_IMAGE_VERSION }};pipeline=dee484d00c08fcbdd32c1694f6c1c75727f3e188
+
+      - name: Restore result
+        id: cache
+        uses: ai-review-platform/pipeline/actions/task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        with:
+          task: frontend-eslint
+          hash: ${{ steps.hash.outputs.hash }}
+          force: ${{ inputs.force }}
+
+      - name: Setup frontend
+        if: steps.cache.outputs.hit != 'true'
+        uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
 
       - name: ESLint
-        run: npm run lint
+        id: check
+        if: steps.cache.outputs.hit != 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          dir="$RUNNER_TEMP/task-results/frontend-eslint"
+          mkdir -p "$dir"
+          npm run lint 2>&1 | tee "$dir/check.log"
+
+      - name: Upload diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-eslint-report
+          path: ${{ runner.temp }}/task-results/frontend-eslint/check.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Save result
+        if: ${{ success() && steps.check.outcome == 'success' && !inputs.force }}
+        uses: ai-review-platform/pipeline/actions/save-task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        with:
+          task: frontend-eslint
+          key: ${{ steps.cache.outputs.key }}
+          outcome: ${{ steps.check.outcome }}
+
+  stylelint:
+    name: Stylelint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Identify runner image
+        shell: bash
+        run: |
+          test -n "${ImageVersion:-}"
+          echo "TASK_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+
+      - name: Hash inputs
+        id: hash
+        uses: ai-review-platform/pipeline/actions/hash-inputs@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        with:
+          paths: |
+            .
+            :(exclude)README.md
+            :(exclude)AGENTS.md
+            :(exclude)docs/**
+            :(exclude)e2e/**
+            :(exclude,glob)src/**/*.ts
+            :(exclude,glob)src/**/*.html
+          context: frontend-stylelint-v1;${{ runner.os }};${{ runner.arch }};${{ github.repository }};image=${{ env.TASK_IMAGE_VERSION }};pipeline=dee484d00c08fcbdd32c1694f6c1c75727f3e188
+
+      - name: Restore result
+        id: cache
+        uses: ai-review-platform/pipeline/actions/task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        with:
+          task: frontend-stylelint
+          hash: ${{ steps.hash.outputs.hash }}
+          force: ${{ inputs.force }}
+
+      - name: Setup frontend
+        if: steps.cache.outputs.hit != 'true'
+        uses: ai-review-platform/pipeline/actions/setup-frontend@6a5fe37ec1d12adf8f55acd83cd8310708718573
 
       - name: Stylelint
-        if: ${{ !cancelled() && (success() || failure()) }}
-        run: npm run lint:styles
+        id: check
+        if: steps.cache.outputs.hit != 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          dir="$RUNNER_TEMP/task-results/frontend-stylelint"
+          mkdir -p "$dir"
+          npm run lint:styles 2>&1 | tee "$dir/check.log"
+
+      - name: Upload diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-stylelint-report
+          path: ${{ runner.temp }}/task-results/frontend-stylelint/check.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Save result
+        if: ${{ success() && steps.check.outcome == 'success' && !inputs.force }}
+        uses: ai-review-platform/pipeline/actions/save-task-cache@dee484d00c08fcbdd32c1694f6c1c75727f3e188
+        with:
+          task: frontend-stylelint
+          key: ${{ steps.cache.outputs.key }}
+          outcome: ${{ steps.check.outcome }}
 
   architecture:
     name: Architecture
@@ -186,7 +306,8 @@ jobs:
 
     needs:
       - format
-      - lint
+      - eslint
+      - stylelint
       - architecture
       - typecheck
       - unit
