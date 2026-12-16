@@ -18,7 +18,7 @@ Frontend and backend CI call `.github/workflows/pre-merge.yml` at a published ve
 
 ### Frontend E2E
 
-Both `pre-merge.yml` and `frontend.yml` run Playwright by default. To pause E2E in a frontend consumer, set `enable-e2e: false` under `with` in the workflow call. This skips both shards and report merging, including Docker, E2E cache access and artifact transfers. The summary shows three skipped checks. All other checks and the backend pipeline keep their existing requirements.
+Both `pre-merge.yml` and `frontend.yml` run Playwright by default. Starting with `v1.1.0`, set `enable-e2e: false` under `with` in the frontend workflow call to pause E2E. This skips both shards and report merging, including Docker, E2E cache access and artifact transfers. The summary shows three skipped checks. All other checks and the backend pipeline keep their existing requirements.
 
 Once the suite is ready, remove `enable-e2e` or set it to `true`. Passing E2E requires successful shards and both shard reports. The `force` input only controls caching.
 

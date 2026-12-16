@@ -99,10 +99,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Publish immutable v1.0.0 tag
+      - name: Publish immutable v1.1.0 tag
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: v1.0.0
+          VERSION: v1.1.0
         shell: bash
         run: |
           ref="repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION"
