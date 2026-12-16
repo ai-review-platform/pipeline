@@ -60,7 +60,8 @@ class ReportTests(unittest.TestCase):
 
     def test_unknown_output_is_not_passed(self):
         self.result["lint"]["outputs"] = {}
-        summary, _ = self.render()
+        summary, ok = self.render()
+        self.assertFalse(ok)
         self.assertIn("⚠️ Unknown", summary)
 
     def test_expired_artifact_has_no_link(self):
@@ -93,7 +94,8 @@ class ReportTests(unittest.TestCase):
         self.check["expected_reports"] = 2
         self.check.pop("output")
         self.result["lint"]["outputs"] = {"received_reports": "1"}
-        summary, _ = self.render()
+        summary, ok = self.render()
+        self.assertFalse(ok)
         self.assertIn("⚠️ Partial", summary)
         self.assertIn("Only 1/2 shard reports available", summary)
 
@@ -109,14 +111,41 @@ class ReportTests(unittest.TestCase):
     def test_report_count_unknown(self):
         self.check["expected_reports"] = 2
         self.check.pop("output")
-        summary, _ = self.render()
+        summary, ok = self.render()
+        self.assertFalse(ok)
         self.assertIn("Shard report completeness unavailable", summary)
 
     def test_ordinary_skip_remains_skipped(self):
         self.job["conclusion"] = "success"
         self.job["steps"][0]["conclusion"] = "skipped"
-        summary, _ = self.render()
+        summary, ok = self.render()
+        self.assertFalse(ok)
         self.assertIn("⚠️ Skipped", summary)
+
+    def test_disabled_check_ignores_stale_metadata_and_artifacts(self):
+        self.check["enabled"] = False
+        self.result = {"lint": {"result": "skipped"}, "unit": {"result": "success"}}
+        summary, ok = self.render()
+        self.assertTrue(ok)
+        self.assertIn("Skipped: 1", summary)
+        self.assertIn("Disabled by configuration", summary)
+        self.assertNotIn("[Report]", summary)
+        self.assertNotIn("[Logs]", summary)
+        self.assertNotIn("Unsuccessful jobs", summary)
+
+    def test_disabled_check_cannot_hide_a_failed_job(self):
+        self.check["enabled"] = False
+        self.result["lint"]["result"] = "failure"
+        summary, ok = self.render()
+        self.assertFalse(ok)
+        self.assertIn("lint: failure", summary)
+
+    def test_skipped_job_with_an_enabled_sibling_is_required(self):
+        self.result["lint"]["result"] = "skipped"
+        checks = [self.check, dict(self.check, enabled=False, label="Stylelint")]
+        summary, ok = report.render("CI", self.result, checks, [], [], "")
+        self.assertFalse(ok)
+        self.assertIn("lint: skipped", summary)
 
 
 if __name__ == "__main__":
