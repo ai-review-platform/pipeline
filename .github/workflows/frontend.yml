@@ -6,6 +6,11 @@ on:
       force:
         type: boolean
         default: false
+      enable-e2e:
+        description: Run Playwright shards and merge their reports
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -277,6 +282,7 @@ jobs:
 
   e2e:
     name: E2E (${{ matrix.shard }}/2)
+    if: inputs.enable-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -355,7 +361,7 @@ jobs:
     outputs:
       received_reports: ${{ steps.count.outputs.received }}
     needs: e2e
-    if: ${{ !cancelled() }}
+    if: ${{ inputs.enable-e2e && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -434,7 +440,7 @@ jobs:
 
     steps:
       - name: Generate summary and validate results
-        uses: ai-review-platform/pipeline/actions/quality-report@v1.0.0
+        uses: ai-review-platform/pipeline/actions/quality-report@ecb671c08a7b98fc0b0a7f42f83940b786bc3977
         with:
           title: Frontend Quality Gate
           results: ${{ toJSON(needs) }}
@@ -448,7 +454,7 @@ jobs:
               {"need":"typecheck","job":"Typecheck","step":"Typecheck","label":"Typecheck","output":"status","restore":"Restore Typecheck result","artifact":"frontend-typecheck-report"},
               {"need":"unit","job":"Unit Tests","step":"Unit Tests","label":"Unit Tests + Coverage","output":"status","restore":"Restore Unit Tests result","artifact":"frontend-unit-report"},
               {"need":"build","job":"Build","step":"Build","label":"Build","output":"status","restore":"Restore Build result","artifact":"frontend-build-report"},
-              {"need":"e2e","job":"E2E (1/2)","step":"Run Playwright shard","hit_step":"Playwright cache hit","restore":"Restore Playwright shard result","label":"E2E (1/2)","artifact":"playwright-shard-1"},
-              {"need":"e2e","job":"E2E (2/2)","step":"Run Playwright shard","hit_step":"Playwright cache hit","restore":"Restore Playwright shard result","label":"E2E (2/2)","artifact":"playwright-shard-2"},
-              {"need":"merge-reports","job":"Merge Playwright Reports","step":"Merge reports","label":"Merge Playwright Reports","artifact":"playwright-report","expected_reports":2}
+              {"need":"e2e","enabled":${{ toJSON(inputs.enable-e2e) }},"job":"E2E (1/2)","step":"Run Playwright shard","hit_step":"Playwright cache hit","restore":"Restore Playwright shard result","label":"E2E (1/2)","artifact":"playwright-shard-1"},
+              {"need":"e2e","enabled":${{ toJSON(inputs.enable-e2e) }},"job":"E2E (2/2)","step":"Run Playwright shard","hit_step":"Playwright cache hit","restore":"Restore Playwright shard result","label":"E2E (2/2)","artifact":"playwright-shard-2"},
+              {"need":"merge-reports","enabled":${{ toJSON(inputs.enable-e2e) }},"job":"Merge Playwright Reports","step":"Merge reports","label":"Merge Playwright Reports","artifact":"playwright-report","expected_reports":2}
             ]

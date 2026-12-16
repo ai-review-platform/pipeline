@@ -90,8 +90,20 @@ def md_cell(value):
 
 
 def render(title, results, checks, jobs, artifacts, run_url):
+    # A matrix has one needs result even when several checks describe it.
+    required = {c["need"] for c in checks if c.get("enabled") is not False}
+    disabled = {c["need"] for c in checks} - required
+    failed = {name: need.get("result", "unknown") for name, need in results.items()
+              if need.get("result") != "success"
+              and not (name in disabled and need.get("result") == "skipped")}
+    for name in sorted(required - results.keys()):
+        failed[name] = "missing"
     rows = []
     for check in checks:
+        if check.get("enabled") is False:
+            rows.append((check["label"], "SKIPPED", "—", "—", "—", "—",
+                         "Disabled by configuration", False))
+            continue
         need = results.get(check["need"], {})
         candidates = [j for j in jobs if j["name"] == check["job"]
                       or j["name"].endswith(" / " + check["job"])]
@@ -100,9 +112,15 @@ def render(title, results, checks, jobs, artifacts, run_url):
         step = steps.get(check["step"])
         status = status_for(check, need, job, step)
         reason = reason_for(check, status, job, step)
+        # REST metadata is best effort. Declared job outputs are mandatory.
+        if status in ("FAILED", "CANCELLED", "SKIPPED") or ("output" in check and status == "UNKNOWN"):
+            failed.setdefault(check["need"], f"{check['label']} {status.lower()}")
         if "expected_reports" in check:
-            received = need.get("outputs", {}).get("received_reports", "")
+            received = need.get("outputs", {}).get("received_reports") or ""
             expected = check["expected_reports"]
+            if received != str(expected):
+                failed.setdefault(check["need"],
+                                  f"expected {expected} shard reports, received {received or 'unknown'}")
             if received.isdigit():
                 count = int(received)
                 if count < expected and status == "PASSED":
@@ -122,7 +140,7 @@ def render(title, results, checks, jobs, artifacts, run_url):
         rows.append((check["label"], status, duration(step),
                      duration(steps.get(check.get("restore"))), log, report, reason,
                      bool(step and step.get("conclusion") in ("success", "failure"))))
-    ok = bool(results) and all(n.get("result") == "success" for n in results.values())
+    ok = bool(results) and not failed
     icons = {"PASSED": "✅ Passed", "CACHED": "♻️ Cached", "BYPASS": "✅ Bypass",
              "FAILED": "❌ Failed", "CANCELLED": "⚪ Cancelled",
              "SKIPPED": "⚠️ Skipped", "UNKNOWN": "⚠️ Unknown",
@@ -139,10 +157,8 @@ def render(title, results, checks, jobs, artifacts, run_url):
         lines.append(f"| {label} | {icons[status]} | {elapsed} | {restore} | {log} | {artifact} | {md_cell(reason)} |")
     lines += ["", "Times are actual step durations (including report handling for cached tasks); "
               "cache preparation includes hashing and restore. Shared setup is excluded.", ""]
-    failed = [f"{k}: {v.get('result', 'unknown')}" for k, v in results.items()
-              if v.get("result") != "success"]
     if failed:
-        lines += ["**Unsuccessful jobs:** " + ", ".join(failed), ""]
+        lines += ["**Unsuccessful jobs:** " + ", ".join(f"{k}: {v}" for k, v in failed.items()), ""]
     return "\n".join(lines), ok
 
 

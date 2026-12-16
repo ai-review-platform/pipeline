@@ -11,6 +11,11 @@ on:
         description: Run checks without task result cache
         type: boolean
         default: false
+      enable-e2e:
+        description: Run frontend Playwright shards and merge their reports
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -22,6 +27,7 @@ jobs:
     uses: ./.github/workflows/frontend.yml
     with:
       force: ${{ inputs.force }}
+      enable-e2e: ${{ inputs.enable-e2e }}
 
   frontend-infrastructure:
     if: inputs.project == 'frontend'
