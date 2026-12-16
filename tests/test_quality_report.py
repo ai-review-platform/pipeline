@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -146,6 +147,64 @@ class ReportTests(unittest.TestCase):
         summary, ok = report.render("CI", self.result, checks, [], [], "")
         self.assertFalse(ok)
         self.assertIn("lint: skipped", summary)
+
+
+class FrontendGateTests(unittest.TestCase):
+    def setUp(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/frontend.yml"
+        # Exercise the report definitions passed by the real workflow.
+        self.checks = workflow.read_text(encoding="utf-8").split("checks: |", 1)[1].strip()
+        self.results = {
+            "format": {"result": "success", "outputs": {"status": "PASSED"}},
+            "lint": {"result": "success", "outputs": {
+                "eslint": "PASSED", "stylelint": "PASSED", "structure": "success"}},
+            "typecheck": {"result": "success", "outputs": {"status": "BYPASS"}},
+            "unit": {"result": "success", "outputs": {"status": "CACHED"}},
+            "build": {"result": "success", "outputs": {"status": "PASSED"}},
+        }
+
+    def render(self, enabled, results):
+        definitions = self.checks.replace("${{ toJSON(inputs.enable-e2e) }}", json.dumps(enabled))
+        checks, _ = json.JSONDecoder().raw_decode(definitions)
+        return report.render("Frontend", results, checks, [], [], "")
+
+    def test_disabled_shards_and_merge_need_no_results_or_artifacts(self):
+        for with_skips in (False, True):
+            with self.subTest(with_skips=with_skips):
+                if with_skips:
+                    self.results.update({"e2e": {"result": "skipped"}, "merge-reports": {"result": "skipped"}})
+                summary, ok = self.render(False, self.results)
+                self.assertTrue(ok)
+                self.assertIn("Skipped: 3", summary)
+                for label in ("E2E (1/2)", "E2E (2/2)", "Merge Playwright Reports"):
+                    self.assertIn(f"| {label} | ⚠️ Skipped |", summary)
+                self.assertIn("| Unit Tests + Coverage | ♻️ Cached |", summary)
+                self.assertIn("| Typecheck | ✅ Bypass |", summary)
+                self.assertNotIn("Unsuccessful jobs", summary)
+
+    def test_required_jobs_must_succeed_in_both_modes(self):
+        for enabled in (False, True):
+            if enabled:
+                self.results["e2e"] = {"result": "success"}
+                self.results["merge-reports"] = {"result": "success", "outputs": {"received_reports": "2"}}
+            self.assertTrue(self.render(enabled, self.results)[1])
+            for name in self.results:
+                for result in (None, "skipped", "failure", "cancelled"):
+                    with self.subTest(enabled=enabled, name=name, result=result):
+                        results = self.results.copy()
+                        original = results.pop(name)
+                        if result:
+                            results[name] = dict(original, result=result)
+                        summary, ok = self.render(enabled, results)
+                        self.assertFalse(ok)
+                        self.assertIn(f"{name}: {result or 'missing'}", summary)
+
+    def test_enabled_e2e_requires_complete_reports_even_without_api_metadata(self):
+        self.results["e2e"] = {"result": "success"}
+        for count in ("", "0", "1"):
+            with self.subTest(count=count):
+                self.results["merge-reports"] = {"result": "success", "outputs": {"received_reports": count}}
+                self.assertFalse(self.render(True, self.results)[1])
 
 
 if __name__ == "__main__":
